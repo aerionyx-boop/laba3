@@ -1,0 +1,56 @@
+CXX = clang++
+CXXFLAGS = -std=c++17 -Wall -Wextra -O2 -I.
+SRCS = MyArray.cpp MyStack.cpp MyQueue.cpp ForwardList.cpp DoublyList.cpp MyHashTable.cpp AVLTree.cpp Serializer.cpp
+HEADERS = $(wildcard *.hpp)
+BUILD = build
+LLVM_PROFDATA = $(if $(filter Darwin,$(shell uname -s)),xcrun )llvm-profdata
+LLVM_COV = $(if $(filter Darwin,$(shell uname -s)),xcrun )llvm-cov
+GTEST_LIBS = -lgtest -lgtest_main -pthread
+
+.PHONY: all test coverage coverage_html lint clean_cov clean
+
+all: demo test_catch2 bench
+
+demo: main.cpp $(SRCS) $(HEADERS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -o $@ $(filter %.cpp,$^) $(LDFLAGS)
+
+test_catch2: test_catch2.cpp $(SRCS) $(HEADERS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -o $@ $(filter %.cpp,$^) $(LDFLAGS)
+
+test_gtest: test_gtest.cpp $(SRCS) $(HEADERS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -o $@ $(filter %.cpp,$^) $(LDFLAGS) $(GTEST_LIBS)
+
+test_boost: test_boost.cpp $(SRCS) $(HEADERS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -o $@ $(filter %.cpp,$^) $(LDFLAGS)
+
+bench: bench.cpp $(SRCS) $(HEADERS)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -o $@ $(filter %.cpp,$^) $(LDFLAGS)
+
+test: test_catch2
+	./test_catch2
+
+$(BUILD):
+	mkdir -p $@
+
+$(BUILD)/test_cov: test_catch2.cpp $(SRCS) $(HEADERS) | $(BUILD)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -O0 -g -fprofile-instr-generate -fcoverage-mapping -o $@ $(filter %.cpp,$^) $(LDFLAGS)
+
+# Покрытие на macOS через LLVM. HTML-отчёт находится в build/coverage.
+coverage: $(BUILD)/test_cov
+	mkdir -p $(BUILD)/coverage-run
+	cd $(BUILD)/coverage-run && LLVM_PROFILE_FILE=../coverage.profraw ../test_cov
+	$(LLVM_PROFDATA) merge -sparse $(BUILD)/coverage.profraw -o $(BUILD)/coverage.profdata
+	$(LLVM_COV) report $(BUILD)/test_cov -instr-profile=$(BUILD)/coverage.profdata $(SRCS)
+	$(LLVM_COV) show $(BUILD)/test_cov -instr-profile=$(BUILD)/coverage.profdata -format=html -output-dir=$(BUILD)/coverage $(SRCS)
+
+coverage_html: coverage
+
+lint:
+	$(CXX) --analyze -Xanalyzer -analyzer-output=text $(CPPFLAGS) $(CXXFLAGS) $(SRCS)
+
+clean_cov:
+	rm -f $(BUILD)/test_cov $(BUILD)/coverage.profraw $(BUILD)/coverage.profdata
+	rm -rf $(BUILD)/coverage $(BUILD)/coverage-run $(BUILD)/test_cov.dSYM
+
+clean: clean_cov
+	rm -f demo test_catch2 test_gtest test_boost bench tree.bin table.json
